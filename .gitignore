@@ -1,0 +1,31 @@
+node_modules/
+dist/
+coverage/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Runtime files
+*.pid
+*.seed
+*.pid.lock
+
+# Cache and temp
+.cache/
+.tmp/
+tmp/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
