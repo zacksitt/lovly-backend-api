@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, Post } from '@nestjs/common';
 import { AuthService } from './auth.service';
+import { FacebookLoginDto } from './dto/facebook-login.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 
@@ -25,5 +26,21 @@ export class AuthController {
   @Post('login')
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
+  }
+
+  @Post('facebook')
+  facebookLogin(@Body() dto: FacebookLoginDto) {
+    return this.authService.facebookLogin(dto);
+  }
+
+  @Post('facebook/data-deletion')
+  facebookDataDeletion(@Body('signed_request') signedRequest?: string) {
+    return this.authService.handleFacebookDataDeletionRequest(signedRequest);
+  }
+
+  @Get('facebook/data-deletion-status/:id')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  facebookDataDeletionStatus() {
+    return this.authService.facebookDataDeletionStatusHtml();
   }
 }

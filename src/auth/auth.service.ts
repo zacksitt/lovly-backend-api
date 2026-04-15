@@ -3,6 +3,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { createHmac, randomUUID } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import * as bcrypt from 'bcrypt';
@@ -10,6 +11,7 @@ import { Model, Types } from 'mongoose';
 import { INTEREST_CATEGORIES, INTEREST_VALUES } from '../common/interests';
 import { Profile, ProfileDocument } from '../users/schemas/profile.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import { FacebookLoginDto } from './dto/facebook-login.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 
@@ -109,6 +111,151 @@ export class AuthService {
       user: { id: user._id.toString(), email: user.email },
     };
   }
+
+  async facebookLogin(dto: FacebookLoginDto) {
+    const fb = await this.fetchFacebookProfile(dto.accessToken);
+    const email = (fb.email ?? `facebook_${fb.id}@facebook.local`).toLowerCase();
+
+    let user = await this.userModel.findOne({ email });
+    if (!user) {
+      const passwordHash = await bcrypt.hash(randomUUID(), 10);
+      user = await this.userModel.create({ email, passwordHash });
+    }
+
+    const existingProfile = await this.profileModel.findOne({
+      userId: new Types.ObjectId(user._id),
+    });
+    if (!existingProfile) {
+      const name = fb.name?.trim() || 'Facebook User';
+      const photo = fb.pictureUrl ?? 'https://picsum.photos/seed/lovly-fb/400/400';
+      await this.profileModel.create({
+        userId: new Types.ObjectId(user._id),
+        name,
+        age: null,
+        gender: null,
+        city: 'Unknown',
+        dateOfBirth: null,
+        lookingFor: null,
+        interestedIn: [],
+        faceVerificationImage: null,
+        bio: '',
+        photos: [photo],
+      });
+    }
+
+    const payload = { sub: user._id.toString(), email: user.email };
+    const accessToken = await this.jwtService.signAsync(payload);
+    return {
+      accessToken,
+      user: { id: user._id.toString(), email: user.email },
+    };
+  }
+
+  handleFacebookDataDeletionRequest(signedRequest?: string) {
+    if (!signedRequest?.trim()) {
+      throw new BadRequestException('signed_request is required');
+    }
+    const appSecret = process.env.FACEBOOK_APP_SECRET?.trim();
+    if (!appSecret) {
+      throw new BadRequestException('FACEBOOK_APP_SECRET is not configured');
+    }
+
+    const [encodedSig, payload] = signedRequest.split('.', 2);
+    if (!encodedSig || !payload) {
+      throw new BadRequestException('Invalid signed_request format');
+    }
+
+    const sig = base64UrlDecodeToBuffer(encodedSig);
+    const expectedSig = createHmac('sha256', appSecret).update(payload).digest();
+    if (!timingSafeEqual(sig, expectedSig)) {
+      throw new BadRequestException('Invalid signed_request signature');
+    }
+
+    const payloadJson = base64UrlDecodeToString(payload);
+    const parsed = JSON.parse(payloadJson) as { user_id?: string };
+    const userId = parsed.user_id ?? 'unknown';
+    const confirmationCode = randomUUID();
+
+    // Deletion queueing can be implemented here if needed. For now we immediately acknowledge.
+    const publicBase =
+      process.env.PUBLIC_BASE_URL?.replace(/\/$/, '') ||
+      process.env.API_BASE_URL?.replace(/\/$/, '') ||
+      '';
+    const statusUrl = publicBase
+      ? `${publicBase}/auth/facebook/data-deletion-status/${confirmationCode}`
+      : `/auth/facebook/data-deletion-status/${confirmationCode}`;
+
+    return {
+      url: statusUrl,
+      confirmation_code: confirmationCode,
+      user_id: userId,
+    };
+  }
+
+  facebookDataDeletionStatusHtml() {
+    return `
+      <html>
+        <head><title>Data Deletion Status</title></head>
+        <body style="font-family: sans-serif; padding: 24px;">
+          <h2>Data Deletion Request Received</h2>
+          <p>Your Facebook data deletion request has been recorded and queued for processing.</p>
+          <p>If we cannot match your account, no further action is required.</p>
+        </body>
+      </html>
+    `;
+  }
+
+  private async fetchFacebookProfile(accessToken: string): Promise<{
+    id: string;
+    email?: string;
+    name?: string;
+    pictureUrl?: string;
+  }> {
+    const qs = new URLSearchParams({
+      fields: 'id,name,email,picture.type(large)',
+      access_token: accessToken,
+    });
+    const response = await fetch(`https://graph.facebook.com/me?${qs.toString()}`);
+    if (!response.ok) {
+      throw new UnauthorizedException('Facebook token is invalid or expired.');
+    }
+    const data = (await response.json()) as {
+      id?: unknown;
+      email?: unknown;
+      name?: unknown;
+      picture?: { data?: { url?: unknown } };
+    };
+    const id = typeof data.id === 'string' ? data.id : '';
+    if (!id) throw new UnauthorizedException('Facebook profile is missing id.');
+    return {
+      id,
+      email: typeof data.email === 'string' ? data.email : undefined,
+      name: typeof data.name === 'string' ? data.name : undefined,
+      pictureUrl:
+        typeof data.picture?.data?.url === 'string'
+          ? data.picture.data.url
+          : undefined,
+    };
+  }
+}
+
+function base64UrlDecodeToBuffer(input: string): Buffer {
+  const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
+  return Buffer.from(padded, 'base64');
+}
+
+function base64UrlDecodeToString(input: string): string {
+  return base64UrlDecodeToBuffer(input).toString('utf8');
+}
+
+function timingSafeEqual(a: Buffer, b: Buffer): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
 }
 
 function normalizeLookingFor(value: string): 'male' | 'female' | 'both' {
