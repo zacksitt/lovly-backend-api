@@ -34,6 +34,9 @@ export class Profile {
   @Prop({ type: [String], default: [] })
   interestedIn!: string[];
 
+  @Prop({ type: String, required: false, default: null })
+  faceVerificationImage?: string | null;
+
   @Prop({ default: '' })
   bio!: string;
 

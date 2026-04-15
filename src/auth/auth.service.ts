@@ -78,6 +78,7 @@ export class AuthService {
       dateOfBirth: dto.dateOfBirth || null,
       lookingFor,
       interestedIn: interests,
+      faceVerificationImage: null,
       bio: dto.bio?.trim() ?? '',
       photos,
     });

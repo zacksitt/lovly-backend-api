@@ -213,6 +213,7 @@ export class ChatService {
       age: profile.age,
       gender: profile.gender,
       interestedIn: profile.interestedIn ?? [],
+      faceVerificationImage: profile.faceVerificationImage ?? null,
       bio: profile.bio ?? '',
       photos: profile.photos ?? [],
     };

@@ -33,6 +33,11 @@ export class UpdateProfileDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(12_000_000)
+  faceVerificationImage?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(500)
   bio?: string;
 
