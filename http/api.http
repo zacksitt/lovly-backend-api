@@ -1,0 +1,54 @@
+### Dating API — local (VS Code REST Client / similar)
+### Set @baseUrl and @token after login.
+
+@baseUrl = http://localhost:3000
+@token = YOUR_JWT_HERE
+
+### Cities (public)
+GET {{baseUrl}}/auth/cities
+
+### Interests catalog (public, categorized)
+GET {{baseUrl}}/auth/interests
+
+### Register — requires at least one photo (HTTPS URL or data:image/...;base64,...)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "newuser@example.com",
+  "password": "password12",
+  "name": "New User",
+  "photos": ["https://picsum.photos/seed/abc/400/400"]
+}
+
+### Login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "newuser@example.com",
+  "password": "password12"
+}
+
+### Me (auth)
+GET {{baseUrl}}/me
+Authorization: Bearer {{token}}
+
+### Update profile (auth) — gender, DOB, city, interests, etc.
+PATCH {{baseUrl}}/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "gender": "Male",
+  "city": "New York",
+  "dateOfBirth": "2000-05-15T00:00:00.000Z",
+  "age": 25,
+  "lookingFor": "both",
+  "interestedIn": ["music", "travel"],
+  "bio": "Hello"
+}
+
+### Discover (auth)
+GET {{baseUrl}}/profiles/discover?limit=20
+Authorization: Bearer {{token}}

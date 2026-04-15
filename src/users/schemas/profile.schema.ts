@@ -11,11 +11,25 @@ export class Profile {
   @Prop({ required: true })
   name!: string;
 
-  @Prop({ required: true, min: 18 })
-  age!: number;
+  @Prop({ type: Number, required: false, min: 18, default: null })
+  age?: number | null;
 
-  @Prop({ required: true })
-  gender!: string;
+  @Prop({ type: String, required: false, default: null })
+  gender?: string | null;
+
+  @Prop({ required: true, default: 'Unknown' })
+  city!: string;
+
+  @Prop({ type: String, required: false, default: null })
+  dateOfBirth?: string | null;
+
+  @Prop({
+    type: String,
+    required: false,
+    enum: ['male', 'female', 'both'],
+    default: null,
+  })
+  lookingFor?: string | null;
 
   @Prop({ type: [String], default: [] })
   interestedIn!: string[];
