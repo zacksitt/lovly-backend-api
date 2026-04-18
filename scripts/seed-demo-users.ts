@@ -197,9 +197,14 @@ async function seed() {
 
     let user = await UserModel.findOne({ email });
     if (!user) {
-      user = await UserModel.create({ email, passwordHash });
+      user = await UserModel.create({
+        email,
+        passwordHash,
+        emailVerified: true,
+      });
     } else {
       user.passwordHash = passwordHash;
+      user.emailVerified = true;
       await user.save();
     }
 

@@ -19,7 +19,7 @@ export class UsersService {
     }
     const userDoc = await this.userModel
       .findById(userId)
-      .select('_id email')
+      .select('_id email emailVerified')
       .lean();
     const profile = await this.profileModel
       .findOne({ userId: new Types.ObjectId(userId) })
@@ -29,6 +29,8 @@ export class UsersService {
       ? {
           id: String(userDoc._id),
           email: userDoc.email,
+          emailVerified:
+            (userDoc as { emailVerified?: boolean }).emailVerified !== false,
         }
       : null;
 

@@ -7,6 +7,7 @@ import { Profile, ProfileSchema } from '../users/schemas/profile.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { MailerSendService } from './mailer-send.service';
 import { JwtStrategy } from './jwt.strategy';
 
 @Module({
@@ -29,7 +30,7 @@ import { JwtStrategy } from './jwt.strategy';
     ]),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
+  providers: [AuthService, JwtStrategy, MailerSendService],
   exports: [JwtModule],
 })
 export class AuthModule {}

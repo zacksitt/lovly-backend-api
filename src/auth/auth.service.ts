@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -14,6 +16,9 @@ import { User, UserDocument } from '../users/schemas/user.schema';
 import { FacebookLoginDto } from './dto/facebook-login.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { ResendEmailOtpDto } from './dto/resend-email-otp.dto';
+import { VerifyEmailDto } from './dto/verify-email.dto';
+import { MailerSendService } from './mailer-send.service';
 
 const CITY_OPTIONS = [
   'New York',
@@ -35,6 +40,7 @@ export class AuthService {
     @InjectModel(Profile.name)
     private readonly profileModel: Model<ProfileDocument>,
     private readonly jwtService: JwtService,
+    private readonly mailerSend: MailerSendService,
   ) {}
 
   listCities() {
@@ -51,7 +57,11 @@ export class AuthService {
     if (exists) throw new BadRequestException('Email already in use');
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
-    const user = await this.userModel.create({ email, passwordHash });
+    const user = await this.userModel.create({
+      email,
+      passwordHash,
+      emailVerified: false,
+    });
 
     const photos = (dto.photos ?? []).filter(
       (x) => typeof x === 'string' && x.length > 0,
@@ -85,6 +95,16 @@ export class AuthService {
       photos,
     });
 
+    try {
+      await this.setAndSendEmailOtp(new Types.ObjectId(user._id), email);
+    } catch (err) {
+      await this.profileModel.deleteOne({ userId: new Types.ObjectId(user._id) });
+      await this.userModel.deleteOne({ _id: user._id });
+      const msg =
+        err instanceof Error ? err.message : 'Could not send verification email';
+      throw new BadRequestException(msg);
+    }
+
     return { userId: user._id.toString() };
   }
 
@@ -103,6 +123,17 @@ export class AuthService {
       throw new UnauthorizedException('Incorrect password.');
     }
 
+    if (user.emailVerified === false) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.FORBIDDEN,
+          message: 'Verify your email before signing in.',
+          code: 'EMAIL_NOT_VERIFIED',
+        },
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
     const payload = { sub: user._id.toString(), email: user.email };
     const accessToken = await this.jwtService.signAsync(payload);
     console.log('accessToken', accessToken);
@@ -119,7 +150,11 @@ export class AuthService {
     let user = await this.userModel.findOne({ email });
     if (!user) {
       const passwordHash = await bcrypt.hash(randomUUID(), 10);
-      user = await this.userModel.create({ email, passwordHash });
+      user = await this.userModel.create({
+        email,
+        passwordHash,
+        emailVerified: true,
+      });
     }
 
     const existingProfile = await this.profileModel.findOne({
@@ -203,6 +238,89 @@ export class AuthService {
         </body>
       </html>
     `;
+  }
+
+  async verifyEmailOtp(dto: VerifyEmailDto) {
+    const email = dto.email.toLowerCase();
+    const user = await this.userModel.findOne({ email });
+    if (!user) {
+      throw new BadRequestException('Invalid email or code');
+    }
+
+    if (user.emailVerified === true) {
+      const payload = { sub: user._id.toString(), email: user.email };
+      const accessToken = await this.jwtService.signAsync(payload);
+      return {
+        accessToken,
+        user: { id: user._id.toString(), email: user.email },
+      };
+    }
+
+    if (!user.emailOtpHash || !user.emailOtpExpiresAt) {
+      throw new BadRequestException(
+        'No verification code pending. Request a new code.',
+      );
+    }
+    if (user.emailOtpExpiresAt.getTime() < Date.now()) {
+      throw new BadRequestException(
+        'Verification code expired. Request a new code.',
+      );
+    }
+
+    const ok = await bcrypt.compare(dto.otp, user.emailOtpHash);
+    if (!ok) {
+      throw new BadRequestException('Invalid email or code');
+    }
+
+    await this.userModel.findByIdAndUpdate(user._id, {
+      emailVerified: true,
+      emailOtpHash: null,
+      emailOtpExpiresAt: null,
+    });
+
+    const payload = { sub: user._id.toString(), email: user.email };
+    const accessToken = await this.jwtService.signAsync(payload);
+    return {
+      accessToken,
+      user: { id: user._id.toString(), email: user.email },
+    };
+  }
+
+  async resendEmailOtp(dto: ResendEmailOtpDto) {
+    const email = dto.email.toLowerCase();
+    const user = await this.userModel.findOne({ email });
+    if (!user) {
+      throw new BadRequestException('Invalid email or password');
+    }
+    const valid = await bcrypt.compare(dto.password, user.passwordHash);
+    if (!valid) {
+      throw new BadRequestException('Invalid email or password');
+    }
+    if (user.emailVerified === true) {
+      throw new BadRequestException('Email is already verified');
+    }
+    await this.setAndSendEmailOtp(new Types.ObjectId(user._id), user.email);
+    return { ok: true };
+  }
+
+  private generateEmailOtp(): string {
+    return String(100000 + Math.floor(Math.random() * 900000));
+  }
+
+  private async setAndSendEmailOtp(userId: Types.ObjectId, toEmail: string) {
+    const otp = this.generateEmailOtp();
+    const emailOtpHash = await bcrypt.hash(otp, 8);
+    const emailOtpExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    await this.userModel.findByIdAndUpdate(userId, {
+      emailOtpHash,
+      emailOtpExpiresAt,
+    });
+    await this.mailerSend.sendEmail(
+      toEmail,
+      'Your Lovly verification code',
+      `Your verification code is: ${otp}. It expires in 15 minutes.`,
+      `<p>Your verification code is: <strong>${otp}</strong></p><p>It expires in 15 minutes.</p>`,
+    );
   }
 
   private async fetchFacebookProfile(accessToken: string): Promise<{
